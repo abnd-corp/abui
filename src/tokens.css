@@ -1,0 +1,43 @@
+/*
+ * Design tokens d'abnd-corp : la direction artistique de tous les sites tient ici.
+ * Les composants n'utilisent que ces variables, jamais une valeur en dur :
+ * changer une valeur ici change tous les sites à la prochaine montée de version d'abui.
+ * Valeurs neutres de départ, à remplacer par la charte de l'organisation.
+ */
+:root {
+  --ab-couleur-fond: #ffffff;
+  --ab-couleur-surface: #f4f4f5;
+  --ab-couleur-texte: #18181b;
+  --ab-couleur-texte-doux: #52525b;
+  --ab-couleur-bordure: #d4d4d8;
+  --ab-couleur-primaire: #27272a;
+  --ab-couleur-primaire-survol: #3f3f46;
+  --ab-couleur-sur-primaire: #fafafa;
+  --ab-couleur-focus: #2563eb;
+
+  --ab-police: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ab-taille-texte: 1rem;
+  --ab-graisse-forte: 600;
+
+  --ab-espace-1: 0.25rem;
+  --ab-espace-2: 0.5rem;
+  --ab-espace-3: 1rem;
+  --ab-espace-4: 2rem;
+
+  --ab-rayon: 0.5rem;
+  --ab-duree: 150ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ab-couleur-fond: #09090b;
+    --ab-couleur-surface: #18181b;
+    --ab-couleur-texte: #fafafa;
+    --ab-couleur-texte-doux: #a1a1aa;
+    --ab-couleur-bordure: #3f3f46;
+    --ab-couleur-primaire: #fafafa;
+    --ab-couleur-primaire-survol: #e4e4e7;
+    --ab-couleur-sur-primaire: #18181b;
+    --ab-couleur-focus: #60a5fa;
+  }
+}
