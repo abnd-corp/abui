@@ -24,7 +24,8 @@
   --ab-espace-3: 1rem;
   --ab-espace-4: 2rem;
 
-  --ab-rayon: 0.5rem;
+  --ab-rayon: 0; /* angles droits : identité « cubique », assumée */
+  --ab-epaisseur: 2px;
   --ab-duree: 150ms;
 }
 
