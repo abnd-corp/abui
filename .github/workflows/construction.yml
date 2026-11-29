@@ -1,0 +1,60 @@
+# Fusion dans dev : on construit le paquet UNE fois et on range l'archive sur GHCR, sous son empreinte.
+# C'est le seul endroit où l'on construit : staging et main reprennent cette archive (promotion.yml).
+name: Construction
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: construction
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  construire:
+    name: Construire le paquet
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - name: Empreinte du code
+        id: code
+        env:
+          JETON: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$JETON" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          e=$(scripts/livraison.sh empreinte)
+          echo "empreinte=$e" >> "$GITHUB_OUTPUT"
+          if scripts/livraison.sh existe "$e"; then echo "existe=true" >> "$GITHUB_OUTPUT"; echo "$e déjà construit, réutilisé"
+          else echo "existe=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.code.outputs.existe == 'false'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.code.outputs.existe == 'false'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Construire et ranger l'archive
+        if: steps.code.outputs.existe == 'false'
+        env:
+          E: ${{ steps.code.outputs.empreinte }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+          pnpm pack --out abui.tgz
+          oras push "ghcr.io/abnd-corp/abui-paquet:$E" abui.tgz:application/gzip \
+            --artifact-type application/vnd.abnd.abui.paquet.v1 \
+            --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA"
+      - name: Tag dev
+        env:
+          E: ${{ steps.code.outputs.empreinte }}
+        run: oras tag "ghcr.io/abnd-corp/abui-paquet:$E" dev

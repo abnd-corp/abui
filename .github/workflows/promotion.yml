@@ -1,0 +1,98 @@
+# CD, selon bam : fusion dans staging ou main. On ne construit rien : on reprend l'archive construite sur dev,
+# on la publie (c'est le « déploiement » d'une bibliothèque), on vérifie qu'elle s'installe, puis on la tague.
+#   staging : version X.Y.Z-rc.<commit>, tag npm « staging »
+#   main    : version X.Y.Z (celle de package.json), tag npm « latest », tag Git vX.Y.Z et release GitHub
+name: Promotion
+
+on:
+  push:
+    branches: [staging, main]
+
+concurrency:
+  group: promotion-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promouvoir:
+    name: Promouvoir vers ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      ARTEFACT: ghcr.io/abnd-corp/abui-paquet
+      PAQUET: "@abnd-corp/abui"
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@abnd-corp"
+
+      - name: 1. Sélection de l'archive de ce code
+        id: code
+        run: |
+          echo "$NODE_AUTH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          e=$(scripts/livraison.sh empreinte)
+          scripts/livraison.sh attendre "$e"
+          if [ "$GITHUB_REF_NAME" = main ] && [ "$(scripts/livraison.sh digest staging)" != "$(scripts/livraison.sh digest "$e")" ]; then
+            echo "::error::$e n'est pas l'archive validée en recette : refus de la mettre en production."
+            exit 1
+          fi
+          base=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_NAME" = main ]; then v=$base; etape=prod; tag=latest; else v=$base-rc.${GITHUB_SHA::7}; etape=staging; tag=staging; fi
+          { echo "empreinte=$e"; echo "version=$v"; echo "etape=$etape"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+          echo "$e → $PAQUET@$v ($etape)"
+
+      - name: 2. Publication
+        env:
+          E: ${{ steps.code.outputs.empreinte }}
+          V: ${{ steps.code.outputs.version }}
+        run: |
+          if npm view "$PAQUET@$V" version >/dev/null 2>&1; then
+            if [ "$GITHUB_REF_NAME" = main ]; then
+              echo "::error::La version $V est déjà publiée. Monter la version dans package.json (PR vers dev), puis promouvoir."
+              exit 1
+            fi
+            echo "$V déjà publiée (relance), on passe à la vérification"; exit 0
+          fi
+          mkdir -p livraison && cd livraison
+          oras pull "$ARTEFACT:$E"
+          # même contenu construit sur dev : seul le numéro de version de package.json change
+          tar xzf abui.tgz
+          jq --arg v "$V" '.version = $v' package/package.json > package.json.tmp && mv package.json.tmp package/package.json
+          tar czf paquet.tgz package
+          npm publish paquet.tgz --tag verification
+
+      - name: 3. Vérification (installation dans un projet vierge)
+        env:
+          V: ${{ steps.code.outputs.version }}
+        run: |
+          mkdir -p verification && cd verification
+          npm init -y >/dev/null
+          npm install "$PAQUET@$V" vue
+          test -s node_modules/@abnd-corp/abui/dist/abui.css
+          node --input-type=module -e "import { AbBouton } from '@abnd-corp/abui'; if (!AbBouton) process.exit(1); console.log('AbBouton importé')"
+
+      - name: 4. Tags
+        env:
+          E: ${{ steps.code.outputs.empreinte }}
+          V: ${{ steps.code.outputs.version }}
+          ETAPE: ${{ steps.code.outputs.etape }}
+          TAG: ${{ steps.code.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm dist-tag add "$PAQUET@$V" "$TAG"
+          if [ "$ETAPE" = prod ]; then
+            oras tag "$ARTEFACT:$E" prod "v$V"
+            gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --generate-notes livraison/paquet.tgz
+          else
+            oras tag "$ARTEFACT:$E" staging
+          fi
+          echo "$PAQUET@$V est désormais « $TAG »"

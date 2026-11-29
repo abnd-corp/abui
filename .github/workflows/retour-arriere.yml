@@ -1,0 +1,43 @@
+# Retour arrière, selon bam : on remet le tag npm « latest » sur une version déjà publiée, sans rien reconstruire.
+name: Retour arrière
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à remettre en production (ex. 0.1.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  revenir:
+    name: Revenir à ${{ inputs.version }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PAQUET: "@abnd-corp/abui"
+      V: ${{ inputs.version }}
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@abnd-corp"
+      - name: Vérifier la version
+        run: |
+          case "$V" in *-*) echo "::error::$V n'est pas une version de production"; exit 1 ;; esac
+          mkdir verification && cd verification && npm init -y >/dev/null
+          npm install "$PAQUET@$V" vue
+          node --input-type=module -e "import { AbBouton } from '@abnd-corp/abui'; if (!AbBouton) process.exit(1)"
+      - name: Remettre latest et prod
+        run: |
+          npm dist-tag add "$PAQUET@$V" latest
+          echo "$NODE_AUTH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          oras tag "ghcr.io/abnd-corp/abui-paquet:v$V" prod
+          echo "$PAQUET@$V est de nouveau en production"
